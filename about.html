@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="de" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Über den Korrektur-Timer</title>
+<meta name="description" content="Der Korrektur-Timer hilft dir, Klausurstapel in überschaubaren Portionen zu korrigieren – mit Timer, Häkchen und Restzeit.">
+<meta name="theme-color" content="#FBF3EE">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script>
+  try { var s = JSON.parse(localStorage.getItem('korrektur-timer-v1') || 'null');
+    var d = s && typeof s.dark === 'boolean' ? s.dark : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.className = d ? 'dark' : 'light'; } catch (e) {}
+</script>
+<style>
+  body{font-family:'Manrope',system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:17px;line-height:1.6}
+  .page{max-width:1040px;margin:0 auto;padding:28px clamp(18px,4vw,40px) 64px}
+  .nav{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:48px}
+  .nav .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:20px}
+  .mark{width:30px;height:30px;border-radius:50%;background:var(--accent);position:relative;flex:none}
+  .mark::after{content:"";position:absolute;top:-5px;left:11px;width:11px;height:7px;background:var(--leaf);border-radius:0 80% 0 80%;transform:rotate(-15deg)}
+  .btn{text-decoration:none}
+  .hero{text-align:center;display:flex;flex-direction:column;align-items:center;gap:18px;margin-bottom:40px}
+  .hero h1{margin:0;font-family:'Bricolage Grotesque',sans-serif;font-size:clamp(36px,6vw,58px);line-height:1.05;letter-spacing:-.02em;max-width:14ch}
+  .hero p{margin:0;max-width:40ch;color:var(--muted);font-size:19px}
+  .shot{display:block;width:100%;height:auto;border-radius:22px;border:1px solid var(--line);box-shadow:0 2px 4px rgba(80,30,20,.04),0 24px 60px rgba(120,50,30,.10);background:var(--surface)}
+  .hero-shot{margin:8px 0 72px}
+  h2{font-family:'Bricolage Grotesque',sans-serif;font-size:32px;line-height:1.15;margin:0 0 14px;letter-spacing:-.01em}
+  h3{font-family:'Bricolage Grotesque',sans-serif;font-size:22px;line-height:1.2;margin:0 0 8px}
+  .kicker{margin:0 0 8px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--accent-ink)}
+  section{margin-bottom:80px}
+  .steps{list-style:none;padding:0;margin:28px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;counter-reset:s}
+  .steps li{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:22px;counter-increment:s}
+  .steps li::before{content:counter(s);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);font-weight:700;margin-bottom:12px}
+  .steps h3{font-size:18px}
+  .steps p{margin:0;color:var(--muted);font-size:15px}
+  .feature{display:flex;flex-wrap:wrap;gap:40px;align-items:center;margin-bottom:72px}
+  .feature .txt{flex:1 1 300px}
+  .feature .pic{flex:1.3 1 360px;min-width:0}
+  .feature.flip{flex-direction:row-reverse}
+  .feature p{margin:0 0 12px;color:var(--muted)}
+  .feature ul{margin:0;padding-left:20px;color:var(--muted)}
+  .feature li{margin-bottom:4px}
+  .pic.narrow{max-width:420px}
+  .small-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:24px}
+  .small{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px}
+  .small h3{font-size:17px;margin-bottom:4px}
+  .small p{margin:0;color:var(--muted);font-size:15px}
+  .privacy{background:var(--surface);border:1px solid var(--line);border-radius:26px;padding:clamp(22px,4vw,40px)}
+  .privacy p{color:var(--muted);margin:0 0 10px}
+  .privacy ul{color:var(--muted);margin:0;padding-left:20px}
+  .cta{text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px}
+  footer{border-top:1px solid var(--line);padding-top:22px;font-size:14px;color:var(--muted);display:flex;justify-content:center;text-align:center}
+  footer a{color:var(--muted)}
+  kbd{font-family:inherit;font-size:13px;padding:1px 7px;border:1px solid var(--line-strong);border-radius:6px;background:var(--stat-bg);color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="app light page" id="root">
+  <nav class="nav">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true"></span>Korrektur-Timer</a>
+    <a class="btn primary" href="./">Timer öffnen</a>
+  </nav>
+
+  <header class="hero">
+    <p class="kicker">Für Lehrkräfte mit Korrekturstapeln</p>
+    <h1>Stapel für Stapel durch die Klausuren.</h1>
+    <p>Ein ruhiger Timer, der deine Korrektur in kleine Portionen teilt, jede Arbeit abhakt und dir jederzeit sagt, wie viel noch vor dir liegt.</p>
+  </header>
+  <img class="shot hero-shot" src="img/hero.webp" width="1600" height="1075" alt="Der Korrektur-Timer mit laufendem Ring-Timer, Dashboard mit Restzeit und der Liste der Stapel">
+
+  <section aria-labelledby="so">
+    <p class="kicker">So funktioniert’s</p>
+    <h2 id="so">In vier Schritten zum leeren Stapel</h2>
+    <ol class="steps">
+      <li><h3>Korrektur anlegen</h3><p>Anzahl der Arbeiten, wie viele in einen Stapel sollen und wie lange du dir pro Arbeit gibst. 26 Arbeiten à 5 ergeben automatisch 5 volle Stapel und einen mit einer Arbeit.</p></li>
+      <li><h3>Arbeit starten</h3><p>Der Timer läuft rückwärts. Pausen nimmst du, wann du willst – einfach anhalten und später weitermachen.</p></li>
+      <li><h3>Abhaken</h3><p>„Arbeit fertig“ setzt den Haken und bereitet die nächste Arbeit vor. Gestartet wird sie erst, wenn du so weit bist.</p></li>
+      <li><h3>Pause nach dem Stapel</h3><p>Ist ein Stapel geschafft, gibt es ein kleines Lob und die Erinnerung, kurz aufzustehen.</p></li>
+    </ol>
+  </section>
+
+  <div class="feature">
+    <div class="txt">
+      <p class="kicker">Der Timer</p>
+      <h2>Zeit im Blick – auch wenn sie um ist</h2>
+      <p>Der Ring füllt sich mit der Zeit, die du für eine Arbeit eingeplant hast. Ist sie abgelaufen, ertönt dein Endsignal, das Ticken verstummt und der Timer zählt als Überzeit weiter – so siehst du ehrlich, wo du stehst.</p>
+      <ul>
+        <li>Starten und Pausieren auch mit der <kbd>Leertaste</kbd></li>
+        <li>Die Restzeit steht im Browser-Tab – praktisch, wenn der Timer im halben Fenster läuft</li>
+      </ul>
+    </div>
+    <div class="pic narrow"><img class="shot" src="img/timer.webp" width="1200" height="1042" alt="Laufender Timer mit 08:40 Restzeit, Pause- und Fertig-Knopf sowie Lautstärkeregler" loading="lazy"></div>
+  </div>
+
+  <div class="feature flip">
+    <div class="txt">
+      <p class="kicker">Dashboard & Stapel</p>
+      <h2>Was geschafft ist, was noch kommt</h2>
+      <p>Oben siehst du, wie lange du rechnerisch noch brauchst – reine Arbeitszeit, ohne Pausen, in Stunden und Minuten. Darunter: geschafft, offen, fertige Stapel, Prozent.</p>
+      <p>Jede Arbeit ist ein Punkt. Du kannst Punkte jederzeit per Klick an- oder abhaken – etwa wenn du eine Arbeit vorgezogen oder dich verklickt hast.</p>
+    </div>
+    <div class="pic"><img class="shot" src="img/stapel.webp" width="1200" height="800" alt="Stapel-Liste: Stapel 1 und 2 erledigt, Stapel 3 in Arbeit, Stapel 4 bis 6 offen" loading="lazy"></div>
+  </div>
+
+  <div class="feature">
+    <div class="txt">
+      <p class="kicker">Klänge</p>
+      <h2>Ticken, Knistern oder Stille</h2>
+      <p>Über das Notensymbol wählst du, was dich beim Korrigieren begleitet – und womit dich der Timer am Ende einer Arbeit weckt. Jeder Klang lässt sich probehören.</p>
+      <ul>
+        <li><strong>Ticken:</strong> klassisches Uhrticken, Klicken, Lagerfeuer-Knacken, braunes Rauschen – oder gar nichts</li>
+        <li><strong>Endsignal:</strong> Rezeptionsklingel, Klangschalen-Gong, kurzer Beep, Clowns-Tröte</li>
+        <li>Eine Lautstärke für alles; das Endsignal ist etwas lauter</li>
+      </ul>
+    </div>
+    <div class="pic narrow"><img class="shot" src="img/klaenge.webp" width="1200" height="1800" alt="Fenster „Klänge“ mit Auswahl für Ticken und Endsignal" loading="lazy"></div>
+  </div>
+
+  <div class="feature flip">
+    <div class="txt">
+      <p class="kicker">Bearbeiten</p>
+      <h2>Mehr Arbeiten? Anders aufteilen?</h2>
+      <p>Über „Bearbeiten“ änderst du Anzahl, Stapelgröße, Minuten pro Arbeit oder wie viele schon korrigiert sind – ohne neu anzufangen. Die Vorschau zeigt sofort die neue Aufteilung und Restzeit.</p>
+    </div>
+    <div class="pic narrow"><img class="shot" src="img/bearbeiten.webp" width="1200" height="1626" alt="Fenster „Korrektur bearbeiten“ mit Feldern für Anzahl, bereits korrigiert, offen, Stapelgröße und Minuten" loading="lazy"></div>
+  </div>
+
+  <section aria-labelledby="mehr">
+    <p class="kicker">Außerdem</p>
+    <h2 id="mehr">Kleine Dinge, die helfen</h2>
+    <div class="small-grid">
+      <div class="small"><h3>Pause-Bildschirm</h3><p>Nach jedem Stapel ein kurzer Motivationssatz und die Aufforderung, Pause zu machen.</p></div>
+      <div class="small"><h3>Hell & Dunkel</h3><p>Ein Klick auf Mond oder Sonne – für die Korrektur am Abend.</p></div>
+      <div class="small"><h3>Speichert automatisch</h3><p>Schließ den Tab, mach morgen weiter. Stand, Einstellungen und Zeit bleiben erhalten.</p></div>
+      <div class="small"><h3>Funktioniert offline</h3><p>Einmal geöffnet, läuft der Timer auch ohne Internet – und lässt sich als App installieren.</p></div>
+    </div>
+  </section>
+
+  <div class="feature">
+    <div class="txt">
+      <p class="kicker">Geschafft</p>
+      <h2>Und dann: Pause.</h2>
+      <p>Die nächste Arbeit wartet, bis du wieder startest. Kein Druck, kein automatisches Weiterlaufen.</p>
+    </div>
+    <div class="pic narrow"><img class="shot" src="img/pause.webp" width="1200" height="1180" alt="Pause-Bildschirm: Stapel 3 geschafft – Zeit für eine Pause" loading="lazy"></div>
+  </div>
+
+  <section aria-labelledby="ds">
+    <div class="privacy">
+      <p class="kicker">Datenschutz</p>
+      <h2 id="ds">Deine Daten bleiben bei dir</h2>
+      <p>Der Korrektur-Timer braucht kein Konto und schickt nichts an einen Server. Alles, was du einträgst, liegt nur im Speicher deines Browsers auf diesem Gerät.</p>
+      <ul>
+        <li>Keine Namen von Schülerinnen und Schülern – nur Anzahlen und Häkchen</li>
+        <li>Keine Cookies, kein Tracking, keine externen Schriften oder Dienste</li>
+        <li>Löschst du die Browserdaten für diese Seite, ist auch der Stand weg</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="cta">
+    <h2>Bereit für den nächsten Stapel?</h2>
+    <a class="btn primary" href="./">Timer öffnen</a>
+  </section>
+
+  <footer>
+    <span>gebaut in Stuttgart · mit ❤️ und 🍅 für Korrigierende</span>
+  </footer>
+</div>
+<script>
+  document.getElementById('root').className = 'app page ' + document.documentElement.className;
+</script>
+</body>
+</html>

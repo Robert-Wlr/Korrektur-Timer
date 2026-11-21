@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Korrektur-Timer</title>
+<meta name="description" content="Pomodoro-Timer zum Korrigieren: Arbeiten in Stapeln abhaken, Restzeit im Blick.">
+<meta name="theme-color" content="#FBF3EE">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/manrope-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+  try { var s = JSON.parse(localStorage.getItem('korrektur-timer-v1') || 'null');
+    var d = s && typeof s.dark === 'boolean' ? s.dark : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.className = d ? 'dark' : 'light'; } catch (e) {}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<noscript><p style="padding:2rem;font-family:sans-serif">Der Korrektur-Timer braucht JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

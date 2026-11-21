@@ -1,0 +1,16 @@
+{
+  "name": "Korrektur-Timer",
+  "short_name": "Korrektur",
+  "description": "Pomodoro-Timer zum Korrigieren: Arbeiten in Stapeln abhaken, Restzeit im Blick.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF3EE",
+  "theme_color": "#FBF3EE",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
