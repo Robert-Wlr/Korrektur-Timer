@@ -150,3 +150,18 @@ kbd{font-family:inherit;font-size:12px;padding:1px 6px;border:1px solid var(--li
 .modal .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
 .modal .field span{min-height:2.6em;display:flex;align-items:flex-end}
 .modal .field.wide span{min-height:0}
+.compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:10px 0 8px}
+.cmp{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:var(--r-stat);border:1px solid var(--line)}
+.cmp.plan{background:var(--stat-bg);border-color:transparent}
+.cmp.tempo{border-color:var(--accent-soft);background:var(--surface)}
+.cmp-l{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cmp .remain{margin:2px 0;font-size:32px}
+.cmp .remain.muted{color:var(--muted);font-weight:500}
+.cmp-s{font-size:13px;color:var(--muted)}
+.cmp-s b{font-weight:700}
+.cmp-s b.slower{color:var(--accent-ink)}
+.cmp-s b.faster{color:var(--done-ink)}
+.tip{margin-top:14px;padding:14px 16px;border-radius:var(--r-stat);background:var(--accent-soft);display:flex;flex-direction:column;gap:10px}
+.tip p{margin:0;font-size:14px;color:var(--ink)}
+.tip-actions{display:flex;gap:8px;flex-wrap:wrap}
+.dash .progress{margin-top:16px}

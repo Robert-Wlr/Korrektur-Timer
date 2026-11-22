@@ -1,6 +1,6 @@
 /* Korrektur-Timer · Wil – EvBS
    Läuft komplett im Browser, Daten bleiben lokal (localStorage). */
-import { html, render, Component } from './vendor/preact-htm.mjs';
+import { html, render, Component } from './vendor/preact-htm.js';
 
 const MOTIV = [
   'Stark! Wieder ein Stapel vom Tisch.',
@@ -31,6 +31,11 @@ function isLoop(id){ const t = TICKS.find((x) => x.id === id); return !!(t && t.
 
 
 const STORE = 'korrektur-timer-v1';
+const MIN_MEASURED = 2;      // ab so vielen gemessenen Arbeiten gibt es eine Tempo-Prognose
+const TIP_MEASURED = 3;      // ab so vielen gibt es ggf. einen Vorschlag
+const TIP_DEVIATION = 0.2;   // ab 20 % Abweichung
+const MIN_SECONDS = 30;      // kürzere Zeiten (versehentliche Klicks) werden nicht gezählt
+function fitTimes(times, arr){ return arr.map((d, i) => (d && typeof times[i] === 'number') ? times[i] : null); }
 const DEFAULTS = { title: 'Englisch 11a · Klausur', total: 25, perSet: 5, minutes: 15 };
 
 function loadSaved(){
@@ -64,6 +69,8 @@ class App extends Component {
       perSet: base ? base.perSet : DEFAULTS.perSet,
       minutes: base ? base.minutes : DEFAULTS.minutes,
       doneArr: base && Array.isArray(base.doneArr) ? base.doneArr : Array.from({ length: DEFAULTS.total }, () => false),
+      times: base && Array.isArray(base.times) ? base.times : [],
+      tipDismissed: base && base.tipDismissed ? base.tipDismissed : 0,
       acc: base && base.acc ? base.acc : 0, runStart: null, running: false,
       dark: sv && typeof sv.dark === 'boolean' ? sv.dark : prefersDark,
       tickType: (sv && sv.tickType) || 'off', endType: (sv && sv.endType) || 'bell',
@@ -128,7 +135,7 @@ class App extends Component {
   save(){
     const s = this.state;
     const data = { dark: s.dark, tickType: s.tickType, endType: s.endType, vol: s.vol };
-    if (s.hasProgress) Object.assign(data, { title: s.title, total: s.total, perSet: s.perSet, minutes: s.minutes, doneArr: s.doneArr,
+    if (s.hasProgress) Object.assign(data, { title: s.title, total: s.total, perSet: s.perSet, minutes: s.minutes, doneArr: s.doneArr, times: s.times, tipDismissed: s.tipDismissed,
       acc: Math.round(this.elapsedExact() * 10) / 10 });
     const str = JSON.stringify(data);
     if (str !== this.lastSaved){ try { localStorage.setItem(STORE, str); this.lastSaved = str; } catch (e) {} }
@@ -359,10 +366,26 @@ class App extends Component {
     const tickLabel = tickOpts.find((o) => o.id === s.tickType).label;
     const endLabel = ENDS.find((o) => o.id === s.endType).label;
 
+    /* ---------- Tempo-Auswertung ---------- */
+    const measured = fitTimes(s.times, arr).filter((x) => typeof x === 'number');
+    const nMeas = measured.length;
+    const avgSec = nMeas ? measured.reduce((a, b) => a + b, 0) / nMeas : 0;
+    const hasTempo = nMeas >= MIN_MEASURED;
+    const planSec = s.minutes * 60;
+    const dev = hasTempo ? (avgSec - planSec) / planSec : 0;
+    const devPct = Math.round(dev * 100);
+    const sugMin = Math.max(1, Math.round(avgSec / 60));
+    const showTip = nMeas >= TIP_MEASURED && Math.abs(dev) >= TIP_DEVIATION && sugMin !== s.minutes && s.tipDismissed !== sugMin;
+    const fmtAvg = (sec) => { const m = Math.floor(sec / 60), r = Math.round(sec % 60); return r === 60 ? (m + 1) + ':00' : m + ':' + pad(r); };
+    const tempoRemain = hm(Math.round(avgSec * open / 60));
+    const diffMin = Math.round(avgSec * open / 60) - open * s.minutes;
+    const fastest = nMeas ? Math.min(...measured) : 0, slowest = nMeas ? Math.max(...measured) : 0;
+
     const toggleDot = (idx) => {
       const a = arr.slice(); a[idx] = !a[idx];
       const nc = a.indexOf(false);
-      this.setState(nc !== curIdx ? Object.assign({ doneArr: a }, { acc: 0, runStart: null, running: false }) : { doneArr: a });
+      const t = fitTimes(s.times, a);
+      this.setState(nc !== curIdx ? { doneArr: a, times: t, acc: 0, runStart: null, running: false } : { doneArr: a, times: t });
       if (nc !== curIdx) this.lastE = 0;
     };
     const finish = () => {
@@ -374,8 +397,10 @@ class App extends Component {
       if (left === 0) splash = { eyebrow: 'Alles geschafft', title: 'Alles korrigiert!', msg: 'Alle ' + s.total + ' Arbeiten sind durch. Feierabend für den Rotstift.', meta: s.title, btn: 'Schließen' };
       else if (stackDone(a, st)) splash = { eyebrow: 'Stapel ' + (st + 1) + ' geschafft', title: 'Zeit für eine Pause.', msg: MOTIV[st % MOTIV.length],
         meta: 'Noch ' + plural(left) + ' · ' + hm(left * s.minutes), btn: 'Pause beendet' };
+      const t = fitTimes(s.times, arr); const sec = Math.round(this.elapsedExact());
+      t[curIdx] = sec >= MIN_SECONDS ? sec : null;
       this.lastE = 0;
-      this.setState({ doneArr: a, acc: 0, runStart: null, running: false, splash });
+      this.setState({ doneArr: a, times: t, acc: 0, runStart: null, running: false, splash });
     };
     const start = () => { this.audio(); this.lastE = this.elapsed(); this.setState({ running: true, runStart: Date.now() }); };
     const pause = () => this.setState(this.pauseState());
@@ -422,8 +447,30 @@ class App extends Component {
           <section class="card dash" aria-label="Stand">
             <div class="dash-head"><p class="eyebrow">Rechnerisch noch</p>
               <button class="btn small ghost" onClick=${() => this.setState(Object.assign(this.pauseState(), { editOpen: true, eTitle: s.title, eTotal: String(s.total), eDone: String(done), ePer: String(s.perSet), eMin: String(s.minutes) }))}>${I.edit}<span>Bearbeiten</span></button></div>
-            <p class="remain">${hm(open * s.minutes)}</p>
-            <p class="meta">reine Arbeitszeit für ${open} offene Arbeiten à ${s.minutes} min</p>
+            <div class="compare">
+              <div class="cmp plan">
+                <span class="cmp-l">Nach Plan</span>
+                <span class="remain">${hm(open * s.minutes)}</span>
+                <span class="cmp-s">${s.minutes} min pro Arbeit</span>
+              </div>
+              <div class=${'cmp tempo' + (hasTempo ? '' : ' empty')}>
+                <span class="cmp-l">Nach deinem Tempo</span>
+                ${hasTempo ? html`
+                  <span class="remain">${tempoRemain}</span>
+                  <span class="cmp-s">Ø ${fmtAvg(avgSec)} min pro Arbeit${open > 0 && diffMin !== 0 ? html` · <b class=${diffMin > 0 ? 'slower' : 'faster'}>${diffMin > 0 ? '+' : '−'}${hm(Math.abs(diffMin))}</b>` : ''}</span>`
+                : html`
+                  <span class="remain muted">–</span>
+                  <span class="cmp-s">${nMeas === 0 ? 'erscheint, sobald du Arbeiten mit „Arbeit fertig“ abschließt' : 'noch eine Arbeit mit Timer, dann geht’s los'}</span>`}
+              </div>
+            </div>
+            <p class="meta">reine Arbeitszeit für ${open} offene Arbeiten${hasTempo ? ' · gemessen: ' + nMeas + ' ' + (nMeas === 1 ? 'Arbeit' : 'Arbeiten') + ', schnellste ' + fmtAvg(fastest) + ', längste ' + fmtAvg(slowest) : ''}</p>
+            ${showTip && html`<div class="tip" role="status">
+              <p><strong>${dev > 0 ? 'Du brauchst im Schnitt länger als geplant.' : 'Du bist schneller als geplant.'}</strong> Ø ${fmtAvg(avgSec)} statt ${s.minutes}:00 min (${devPct > 0 ? '+' : ''}${devPct} %). Zeit pro Arbeit auf ${sugMin} min anpassen?</p>
+              <div class="tip-actions">
+                <button class="btn small primary" onClick=${() => this.setState({ minutes: sugMin })}>Auf ${sugMin} min setzen</button>
+                <button class="btn small ghost" onClick=${() => this.setState({ tipDismissed: sugMin })}>Nein, danke</button>
+              </div>
+            </div>`}
             <div class="progress"><div class="progress-fill" style=${'width: ' + Math.round(done / s.total * 100) + '%'}></div></div>
             <div class="stats">
               <div class="stat"><span class="stat-v">${done}<small>/${s.total}</small></span><span class="stat-l">geschafft</span></div>
@@ -479,7 +526,7 @@ class App extends Component {
           <div class="controls end">
             ${s.hasProgress && html`<button class="btn ghost" onClick=${() => this.setState({ screen: 'run' })}>Abbrechen</button>`}
             <button class="btn primary" disabled=${pv.invalid} onClick=${() => { if (pv.invalid) return; this.lastE = 0;
-              this.setState({ screen: 'run', hasProgress: true, title: s.fTitle.trim() || 'Korrektur', total: pv.t, perSet: pv.p, minutes: pv.m, doneArr: pv.arr, acc: 0, runStart: null, running: false }); }}>Korrektur beginnen</button>
+              this.setState({ screen: 'run', hasProgress: true, title: s.fTitle.trim() || 'Korrektur', total: pv.t, perSet: pv.p, minutes: pv.m, doneArr: pv.arr, times: [], tipDismissed: 0, acc: 0, runStart: null, running: false }); }}>Korrektur beginnen</button>
           </div>
         </section>
       </main>`;
@@ -540,7 +587,7 @@ class App extends Component {
             <button class="btn ghost" onClick=${() => this.setState({ editOpen: false })}>Abbrechen</button>
             <button class="btn primary" disabled=${ev.invalid} onClick=${() => { if (ev.invalid) return;
               const nc = ev.arr.indexOf(false);
-              const patch = { editOpen: false, title: s.eTitle.trim() || s.title, total: ev.t, perSet: ev.p, minutes: ev.m, doneArr: ev.arr };
+              const patch = { editOpen: false, title: s.eTitle.trim() || s.title, total: ev.t, perSet: ev.p, minutes: ev.m, doneArr: ev.arr, times: fitTimes(s.times, ev.arr) };
               if (nc !== curIdx){ patch.acc = 0; patch.runStart = null; patch.running = false; this.lastE = 0; }
               this.setState(patch); }}>Übernehmen</button>
           </div>
