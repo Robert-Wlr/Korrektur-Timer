@@ -1,6 +1,6 @@
 /* Offline-Cache für den Korrektur-Timer. Bei Änderungen VERSION hochzählen. */
-const VERSION = 'kt-v2';
-const FILES = ['./', 'index.html', 'about.html', 'app.js', 'style.css', 'vendor/preact-htm.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest',
+const VERSION = 'kt-v3';
+const FILES = ['./', 'index.html', 'about.html', 'app.js', 'style.css', 'vendor/preact-htm.js', 'vendor/qrcode.js', 'icon.svg', 'icon-192.png', 'manifest.webmanifest',
   'fonts/manrope-latin-400-normal.woff2', 'fonts/manrope-latin-500-normal.woff2', 'fonts/manrope-latin-600-normal.woff2', 'fonts/manrope-latin-700-normal.woff2',
   'fonts/bricolage-grotesque-latin-500-normal.woff2', 'fonts/bricolage-grotesque-latin-700-normal.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

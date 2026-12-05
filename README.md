@@ -32,14 +32,15 @@ Damit der Offline-Speicher die neue Version sicher übernimmt, in `sw.js` die Ze
 | Klänge (Ticken, Endsignal) | Notensymbol oben rechts |
 | Lautstärke | Regler unter dem Timer |
 | Hell / Dunkel | Mond / Sonne |
+| Auf anderes Gerät übertragen | Pfeil-Symbol oben → QR-Code scannen oder Link teilen/kopieren |
 
 ## Daten
 
 Alles liegt im `localStorage` des Browsers (Schlüssel `korrektur-timer-v1`). Kein Server, keine Cookies, keine externen Dienste.
-Anderer Browser oder anderes Gerät = eigener, getrennter Stand.
+Anderer Browser oder anderes Gerät = eigener, getrennter Stand. Zum Wechseln den Stand über **Übertragen** mitnehmen: Der komplette Stand wird komprimiert in den `#sync=…`-Teil eines Links gepackt (wird nicht an GitHub übertragen). Auf dem Zielgerät den Link öffnen oder im Übertragen-Fenster einfügen – das ist auf dem iPad nötig, wenn die App als Symbol auf dem Home-Bildschirm liegt, weil diese einen eigenen Speicher hat.
 
 ## Technik & Lizenzen
 
-- Reines HTML/CSS/JS, keine Build-Schritte. UI mit [Preact](https://preactjs.com) + [htm](https://github.com/developit/htm) (lokal in `vendor/`, MIT / Apache 2.0).
+- Reines HTML/CSS/JS, keine Build-Schritte. UI mit [Preact](https://preactjs.com) + [htm](https://github.com/developit/htm) (lokal in `vendor/`, MIT / Apache 2.0); QR-Codes mit [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT).
 - Klänge werden live im Browser erzeugt (Web Audio), es gibt keine Audiodateien.
 - Schriften lokal in `fonts/`: Manrope und Bricolage Grotesque (SIL Open Font License).

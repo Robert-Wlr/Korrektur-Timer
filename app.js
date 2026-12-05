@@ -1,6 +1,7 @@
 /* Korrektur-Timer · Wil – EvBS
    Läuft komplett im Browser, Daten bleiben lokal (localStorage). */
 import { html, render, Component } from './vendor/preact-htm.js';
+import qrcode from './vendor/qrcode.js';
 
 const MOTIV = [
   'Stark! Wieder ein Stapel vom Tisch.',
@@ -36,6 +37,85 @@ const TIP_MEASURED = 3;      // ab so vielen gibt es ggf. einen Vorschlag
 const TIP_DEVIATION = 0.2;   // ab 20 % Abweichung
 const MIN_SECONDS = 30;      // kürzere Zeiten (versehentliche Klicks) werden nicht gezählt
 function fitTimes(times, arr){ return arr.map((d, i) => (d && typeof times[i] === 'number') ? times[i] : null); }
+
+/* ---------- Übertragen zwischen Geräten ----------
+   Der komplette Korrekturstand wird (komprimiert) in den #-Teil eines Links gepackt.
+   Der #-Teil wird nie an einen Server geschickt – die Daten wandern nur im Link. */
+function b64enc(bytes){
+  let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64dec(str){
+  str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '=';
+  const bin = atob(str), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+async function packState(obj){
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  if (window.CompressionStream){
+    try {
+      const st = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return 'z' + b64enc(new Uint8Array(await new Response(st).arrayBuffer()));
+    } catch (e) {}
+  }
+  return 'j' + b64enc(bytes);
+}
+async function unpackState(code){
+  const kind = code.charAt(0), bytes = b64dec(code.slice(1));
+  let raw;
+  if (kind === 'z'){
+    if (!window.DecompressionStream) throw new Error('Dieser Browser kann den Link nicht entpacken.');
+    const st = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    raw = new Uint8Array(await new Response(st).arrayBuffer());
+  } else if (kind === 'j') raw = bytes;
+  else throw new Error('Unbekanntes Format');
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+/* Stand → kompaktes Objekt */
+function toPayload(st, acc){
+  return { v: 1, at: Date.now(), t: st.title, n: st.total, p: st.perSet, m: st.minutes,
+    d: st.doneArr.map((x) => (x ? '1' : '0')).join(''),
+    s: fitTimes(st.times, st.doneArr).map((x) => (typeof x === 'number' ? x : 0)),
+    a: Math.round(acc * 10) / 10, x: st.tipDismissed || 0 };
+}
+/* kompaktes Objekt → Stand (mit Prüfung) */
+function fromPayload(o){
+  const int = (v) => typeof v === 'number' && isFinite(v) && Math.floor(v) === v;
+  if (!o || o.v !== 1) throw new Error('Unbekannte Version');
+  if (!int(o.n) || o.n < 1 || o.n > 300 || !int(o.p) || o.p < 1 || !int(o.m) || o.m < 1 || o.m > 240) throw new Error('Ungültige Zahlen');
+  if (typeof o.d !== 'string' || o.d.length !== o.n || /[^01]/.test(o.d)) throw new Error('Häkchen unvollständig');
+  const doneArr = o.d.split('').map((c) => c === '1');
+  const sArr = Array.isArray(o.s) ? o.s : [];
+  const times = doneArr.map((d, i) => (d && int(sArr[i]) && sArr[i] > 0 ? sArr[i] : null));
+  return { title: String(o.t || 'Korrektur').slice(0, 120), total: o.n, perSet: Math.min(o.p, o.n), minutes: o.m,
+    doneArr, times, acc: typeof o.a === 'number' && o.a >= 0 ? o.a : 0, tipDismissed: int(o.x) ? o.x : 0, at: int(o.at) ? o.at : 0 };
+}
+function summary(st){
+  const done = st.doneArr.filter(Boolean).length;
+  const meas = fitTimes(st.times, st.doneArr).filter((x) => typeof x === 'number');
+  const avg = meas.length ? meas.reduce((a, b) => a + b, 0) / meas.length : 0;
+  return { done, total: st.total, open: st.total - done, nMeas: meas.length, avg, title: st.title, perSet: st.perSet, minutes: st.minutes };
+}
+function fmtClock(sec){ const m = Math.floor(sec / 60), r = Math.round(sec % 60); return r === 60 ? (m + 1) + ':00' : m + ':' + pad(r); }
+function fmtWhen(ts){
+  if (!ts) return 'unbekannt';
+  const d = new Date(ts), now = new Date();
+  const time = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' Uhr';
+  if (d.toDateString() === now.toDateString()) return 'heute, ' + time;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'gestern, ' + time;
+  return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '., ' + time;
+}
+function QR({ text }){
+  let q;
+  try { q = qrcode(0, 'M'); q.addData(text); q.make(); }
+  catch (e) { try { q = qrcode(0, 'L'); q.addData(text); q.make(); } catch (e2) { return html`<p class="meta">Der Stand ist zu groß für einen QR-Code – bitte den Link verwenden.</p>`; } }
+  const n = q.getModuleCount(), pad4 = 4, size = n + pad4 * 2;
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + pad4) + ' ' + (r + pad4) + 'h1v1h-1z';
+  return html`<svg class="qr" viewBox=${'0 0 ' + size + ' ' + size} role="img" aria-label="QR-Code mit dem Übertragungs-Link" shape-rendering="crispEdges"><rect width=${size} height=${size} fill="#fff"/><path d=${d} fill="#1d1412"/></svg>`;
+}
 const DEFAULTS = { title: 'Englisch 11a · Klausur', total: 25, perSet: 5, minutes: 15 };
 
 function loadSaved(){
@@ -53,6 +133,10 @@ const I = {
   spk: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>`,
   play: html`<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>`,
   edit: html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>`,
+  xfer: html`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>`,
+  share: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3.5M7.5 8 12 3.5 16.5 8"/><path d="M5 12v7.5h14V12"/></svg>`,
+  copy: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V5.5a1.5 1.5 0 0 0-1.5-1.5H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/></svg>`,
+  mail: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M4 7l8 6 8-6"/></svg>`,
   x: html`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`
 };
 
@@ -71,6 +155,8 @@ class App extends Component {
       doneArr: base && Array.isArray(base.doneArr) ? base.doneArr : Array.from({ length: DEFAULTS.total }, () => false),
       times: base && Array.isArray(base.times) ? base.times : [],
       tipDismissed: base && base.tipDismissed ? base.tipDismissed : 0,
+      xferOpen: false, xferUrl: '', xferAt: 0, xferPaused: false, xferMsg: '', pasteVal: '', pasteErr: '',
+      importData: null, importErr: '',
       acc: base && base.acc ? base.acc : 0, runStart: null, running: false,
       dark: sv && typeof sv.dark === 'boolean' ? sv.dark : prefersDark,
       tickType: (sv && sv.tickType) || 'off', endType: (sv && sv.endType) || 'bell',
@@ -114,8 +200,11 @@ class App extends Component {
     this.onHide = () => this.save();
     window.addEventListener('pagehide', this.onHide);
     this.applyTheme();
+    this.onHash = () => this.checkHash();
+    window.addEventListener('hashchange', this.onHash);
+    this.checkHash();
   }
-  componentWillUnmount(){ clearInterval(this.iv); window.removeEventListener('keydown', this.onKey); window.removeEventListener('pagehide', this.onHide); this.stopAmbient(true); }
+  componentWillUnmount(){ window.removeEventListener('hashchange', this.onHash); clearInterval(this.iv); window.removeEventListener('keydown', this.onKey); window.removeEventListener('pagehide', this.onHide); this.stopAmbient(true); }
   componentDidUpdate(){
     this.syncAmbient();
     this.applyTheme();
@@ -132,6 +221,63 @@ class App extends Component {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', this.state.dark ? '#1B1210' : '#FBF3EE');
   }
+  /* ---------- Übertragen ---------- */
+  async checkHash(){
+    const h = location.hash || '';
+    const m = h.match(/^#sync=(.+)$/);
+    if (!m) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    await this.loadCode(decodeURIComponent(m[1]));
+  }
+  async loadCode(code){
+    try {
+      const data = fromPayload(await unpackState(code.trim()));
+      this.setState(Object.assign(this.pauseState(), { importData: data, importErr: '', xferOpen: false, pasteVal: '', pasteErr: '' }));
+      return true;
+    } catch (e) {
+      this.setState({ importData: null, importErr: 'Der Link ist unvollständig oder beschädigt. Bitte noch einmal vollständig kopieren oder den QR-Code erneut scannen.' });
+      return false;
+    }
+  }
+  async openTransfer(){
+    const wasRunning = this.state.running;
+    const paused = this.pauseState();
+    this.setState(Object.assign(paused, { xferOpen: true, xferUrl: '', xferMsg: '', xferPaused: wasRunning, pasteVal: '', pasteErr: '' }));
+    if (!this.state.hasProgress) return;
+    const st = Object.assign({}, this.state, paused);
+    const payload = toPayload(st, paused.acc);
+    const code = await packState(payload);
+    const url = location.origin + location.pathname + '#sync=' + code;
+    this.setState({ xferUrl: url, xferAt: payload.at });
+  }
+  async copyLink(){
+    const url = this.state.xferUrl;
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch (e) {
+      try { const el = document.getElementById('xfer-link'); el.focus(); el.select(); ok = document.execCommand('copy'); } catch (e2) {}
+    }
+    this.setState({ xferMsg: ok ? 'Link kopiert' : 'Kopieren nicht möglich – bitte den Link oben markieren und kopieren.' });
+    clearTimeout(this.msgT); this.msgT = setTimeout(() => this.setState({ xferMsg: '' }), 3000);
+  }
+  async shareLink(){
+    const s = this.state;
+    try { await navigator.share({ title: 'Korrektur-Timer: ' + s.title, text: 'Korrekturstand „' + s.title + '“ – zum Weitermachen öffnen:', url: s.xferUrl }); } catch (e) {}
+  }
+  async pasteImport(){
+    const v = (this.state.pasteVal || '').trim();
+    const m = v.match(/#sync=([^\s]+)/) || v.match(/^([zj][A-Za-z0-9_-]{10,})$/);
+    if (!m){ this.setState({ pasteErr: 'Das sieht nicht nach einem Übertragungs-Link aus.' }); return; }
+    const ok = await this.loadCode(decodeURIComponent(m[1]));
+    if (!ok) this.setState({ pasteErr: 'Der Link ist unvollständig oder beschädigt.', importErr: '' });
+  }
+  applyImport(){
+    const d = this.state.importData; if (!d) return;
+    this.lastE = Math.floor(d.acc);
+    this.setState({ importData: null, screen: 'run', hasProgress: true, title: d.title, total: d.total, perSet: d.perSet, minutes: d.minutes,
+      doneArr: d.doneArr, times: d.times, acc: d.acc, tipDismissed: d.tipDismissed, runStart: null, running: false,
+      splash: null, editOpen: false, soundOpen: false });
+  }
+
   save(){
     const s = this.state;
     const data = { dark: s.dark, tickType: s.tickType, endType: s.endType, vol: s.vol };
@@ -411,6 +557,7 @@ class App extends Component {
           <div><p class="eyebrow">Korrektur-Timer</p><h1 class="title">${s.screen === 'run' ? s.title : 'Neue Korrektur'}</h1></div></div>
         <div class="top-actions">
           ${s.screen === 'run' && html`<button class="iconbtn" onClick=${() => this.setState(Object.assign(this.pauseState(), { screen: 'setup', fTitle: '', fTotal: String(s.total), fPer: String(s.perSet), fMin: String(s.minutes) }))} aria-label="Neue Korrektur anlegen" title="Neue Korrektur">${I.plus}</button>`}
+          <button class="iconbtn" onClick=${() => this.openTransfer()} aria-label="Auf anderes Gerät übertragen" title="Übertragen">${I.xfer}</button>
           <button class="iconbtn" onClick=${() => { this.audio(); this.setState({ soundOpen: true }); }} aria-label="Klänge auswählen" title="Klänge">${I.note}</button>
           <button class="iconbtn" onClick=${() => this.setState({ dark: !dark })} aria-label=${dark ? 'Hellen Modus einschalten' : 'Dunklen Modus einschalten'} title="Hell/Dunkel">${dark ? I.sun : I.moon}</button>
           <a class="iconbtn" href="about.html" aria-label="Über die App" title="Über die App">${I.info}</a>
@@ -511,6 +658,7 @@ class App extends Component {
         <section class="card setup" aria-label="Neue Korrektur">
           <h2 class="h2">Was liegt vor dir?</h2>
           <p class="meta">Der Fortschritt wird im Browser gespeichert – du kannst die Seite schließen und später weitermachen.</p>
+          ${!s.hasProgress && html`<button class="link soft left" onClick=${() => this.openTransfer()}>${I.xfer}<span>Stand von einem anderen Gerät übernehmen</span></button>`}
           ${s.hasProgress && html`<p class="warn">Achtung: Eine neue Korrektur ersetzt den aktuellen Stand („${s.title}“, ${done}/${s.total} geschafft).</p>`}
           <div class="fields">
             <label class="field wide"><span>Bezeichnung</span><input type="text" placeholder="z. B. Englisch 11a · Klausur" value=${s.fTitle} onInput=${(e) => this.setState({ fTitle: e.target.value })} /></label>
@@ -530,6 +678,85 @@ class App extends Component {
           </div>
         </section>
       </main>`;
+    }
+
+    let xferModal = null;
+    if (s.xferOpen){
+      const sm = s.hasProgress ? summary(s) : null;
+      const canShare = typeof navigator.share === 'function';
+      const mail = 'mailto:?subject=' + encodeURIComponent('Korrektur-Timer: ' + s.title) + '&body=' + encodeURIComponent('Korrekturstand zum Weitermachen:\n\n' + s.xferUrl);
+      xferModal = html`
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Übertragen" onClick=${(e) => { if (e.target === e.currentTarget) this.setState({ xferOpen: false }); }}>
+        <div class="modal-card">
+          <div class="modal-head"><h2 class="h2">${s.hasProgress ? 'Auf anderes Gerät übertragen' : 'Stand übernehmen'}</h2><button class="iconbtn" onClick=${() => this.setState({ xferOpen: false })} aria-label="Schließen">${I.x}</button></div>
+          ${s.hasProgress && html`
+            <div class="xfer-send">
+              <div class="qr-wrap">${s.xferUrl ? html`<${QR} text=${s.xferUrl} />` : html`<div class="qr-wait">Code wird erstellt …</div>`}</div>
+              <div class="xfer-info">
+                <p class="xfer-title">${sm.title}</p>
+                <p class="meta">${sm.done}/${sm.total} korrigiert · ${sm.perSet} pro Stapel · ${sm.minutes} min pro Arbeit${sm.nMeas ? ' · Ø ' + fmtClock(sm.avg) + ' min aus ' + sm.nMeas + ' gemessenen' : ''}</p>
+                <p class="meta">Stand: ${fmtWhen(s.xferAt)}</p>
+                <p class="xfer-how"><strong>Mit Kamera:</strong> QR-Code mit dem anderen Gerät scannen.<br/><strong>Ohne Kamera:</strong> Link teilen oder kopieren und am anderen Gerät öffnen.</p>
+              </div>
+            </div>
+            ${s.xferPaused && html`<p class="notice">Der Timer wurde angehalten, damit die Zeit nicht auf zwei Geräten gleichzeitig läuft.</p>`}
+            <label class="field"><span>Übertragungs-Link</span><input id="xfer-link" type="text" readonly value=${s.xferUrl} onFocus=${(e) => e.target.select()} /></label>
+            <div class="xfer-actions">
+              ${canShare && html`<button class="btn primary" disabled=${!s.xferUrl} onClick=${() => this.shareLink()}>${I.share}<span>Teilen …</span></button>`}
+              <button class=${'btn ' + (canShare ? 'ghost' : 'primary')} disabled=${!s.xferUrl} onClick=${() => this.copyLink()}>${I.copy}<span>Link kopieren</span></button>
+              <a class="btn ghost" href=${mail}>${I.mail}<span>Per E-Mail</span></a>
+            </div>
+            ${s.xferMsg && html`<p class="ok-msg" role="status">${s.xferMsg}</p>`}
+            <p class="meta">Enthalten ist alles zum Weitermachen: Name, Anzahl, Stapel, eingestellte Zeit, jedes Häkchen, alle gemessenen Zeiten und die laufende Zeit. Keine Namen von Schülerinnen und Schülern. Was du danach hier noch abhakst, steckt nicht im Link.</p>
+            <hr class="sep-line"/>`}
+          <p class="eyebrow">${s.hasProgress ? 'Oder: Stand von einem anderen Gerät empfangen' : 'Link vom anderen Gerät einfügen'}</p>
+          <div class="paste-row">
+            <label class="field grow"><span class="sr">Übertragungs-Link einfügen</span><input type="text" placeholder="Link hier einfügen" value=${s.pasteVal} onInput=${(e) => this.setState({ pasteVal: e.target.value, pasteErr: '' })} onKeyDown=${(e) => { if (e.key === 'Enter') this.pasteImport(); }} /></label>
+            <button class="btn ghost" disabled=${!s.pasteVal.trim()} onClick=${() => this.pasteImport()}>Prüfen</button>
+          </div>
+          ${s.pasteErr && html`<p class="err-msg" role="alert">${s.pasteErr}</p>`}
+          <p class="meta">Praktisch, wenn die App auf dem iPad als Symbol auf dem Home-Bildschirm liegt: Den Link dann kopieren und hier einfügen.</p>
+        </div>
+      </div>`;
+    }
+
+    let importModal = null;
+    if (s.importData || s.importErr){
+      const d = s.importData;
+      const inc = d ? summary(d) : null;
+      const here = s.hasProgress ? summary(s) : null;
+      importModal = html`
+      <div class="modal" role="dialog" aria-modal="true" aria-label="Stand übernehmen">
+        <div class="modal-card">
+          <div class="modal-head"><h2 class="h2">${d ? 'Stand übernehmen?' : 'Link nicht lesbar'}</h2><button class="iconbtn" onClick=${() => this.setState({ importData: null, importErr: '' })} aria-label="Schließen">${I.x}</button></div>
+          ${s.importErr ? html`<p class="err-msg">${s.importErr}</p>` : html`
+            <div class="cmp-grid">
+              <div class="cmp-col incoming">
+                <span class="cmp-l">Aus dem Link</span>
+                <p class="xfer-title">${inc.title}</p>
+                <p class="big">${inc.done}<small>/${inc.total}</small></p>
+                <p class="meta">${inc.open} offen · ${inc.perSet} pro Stapel · ${inc.minutes} min</p>
+                <p class="meta">${inc.nMeas ? 'Ø ' + fmtClock(inc.avg) + ' min aus ' + inc.nMeas + ' gemessenen' : 'noch keine gemessenen Zeiten'}</p>
+                <p class="meta">Stand: ${fmtWhen(d.at)}</p>
+              </div>
+              <div class="cmp-col">
+                <span class="cmp-l">Auf diesem Gerät</span>
+                ${here ? html`
+                  <p class="xfer-title">${here.title}</p>
+                  <p class="big">${here.done}<small>/${here.total}</small></p>
+                  <p class="meta">${here.open} offen · ${here.perSet} pro Stapel · ${here.minutes} min</p>
+                  <p class="meta">${here.nMeas ? 'Ø ' + fmtClock(here.avg) + ' min aus ' + here.nMeas + ' gemessenen' : 'noch keine gemessenen Zeiten'}</p>`
+                : html`<p class="meta">Noch keine Korrektur angelegt.</p>`}
+              </div>
+            </div>
+            ${here && here.done > inc.done && html`<p class="warn">Achtung: Auf diesem Gerät ist mehr abgehakt als im Link. Beim Übernehmen geht das verloren.</p>`}
+            <p class="meta">Übernehmen ersetzt den Korrekturstand auf diesem Gerät. Klänge, Lautstärke und Hell/Dunkel bleiben, wie sie hier eingestellt sind.</p>
+            <div class="controls end">
+              <button class="btn ghost" onClick=${() => this.setState({ importData: null })}>${here ? 'Hier behalten' : 'Abbrechen'}</button>
+              <button class="btn primary" onClick=${() => this.applyImport()}>Übernehmen</button>
+            </div>`}
+        </div>
+      </div>`;
     }
 
     let soundModal = null;
@@ -612,7 +839,7 @@ class App extends Component {
       ${header}
       ${main}
       <footer class="foot"><a href="about.html">Über die App</a><span>Daten bleiben in deinem Browser</span></footer>
-      ${soundModal}${editModal}${splash}
+      ${soundModal}${editModal}${xferModal}${importModal}${splash}
     </div>`;
   }
 }
